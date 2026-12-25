@@ -1,0 +1,6 @@
+venv/
+*.graphml
+__pycache__/
+*.pyc
+.env
+closures.json
