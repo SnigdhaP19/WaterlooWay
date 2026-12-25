@@ -213,7 +213,7 @@ function drawRoute(d) {
   if (d.no_route_around_closure) {
     L.polyline(d.normal.coordinates, { color: '#868e96', weight: 5, dashArray: '8 10', opacity: .8 }).addTo(routeLayer);
     box.className = 'stats bad';
-    box.innerHTML = '<strong>No walking route around the closures.</strong><br>The usual route is shown in gray.';
+        box.innerHTML = '<strong>No route around the closures.</strong><br>The usual route is shown in gray.';
     map.fitBounds(L.polyline(d.normal.coordinates).getBounds(), { padding: [60, 60] });
     return;
   }
