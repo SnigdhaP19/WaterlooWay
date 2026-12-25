@@ -138,6 +138,7 @@ def add_closure():
         "lat": lat,
         "lng": lng,
         "type": ctype,
+        "source": "resident",
         "radius": radius,
         "created": now().isoformat(),
         "expires": (now() + timedelta(hours=hours)).isoformat(),

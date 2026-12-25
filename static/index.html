@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaterlooWay</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1b2a3a;
+    --muted: #66758a;
+    --line: #e3e8ef;
+    --accent: #1456d6;
+    --warn: #c92a2a;
+    --good: #2b8a3e;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: Figtree, system-ui, sans-serif; color: var(--ink); }
+  #map { position: absolute; inset: 0; }
+  #map.picking { cursor: crosshair; }
+
+  .panel {
+    position: absolute; z-index: 1000; top: 16px; left: 16px; width: 330px;
+    max-height: calc(100% - 32px); overflow-y: auto;
+    background: #fff; border-radius: 18px; padding: 18px;
+    box-shadow: 0 8px 30px rgba(20, 40, 70, .18);
+  }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.02em; }
+  .tag { color: var(--muted); font-size: 13px; margin: 2px 0 14px; }
+  h2 { font-size: 14px; margin: 16px 0 8px; }
+
+  .modes { display: flex; gap: 4px; background: #eef2f7; padding: 4px; border-radius: 12px; }
+  .modes button {
+    flex: 1; border: 0; background: transparent; padding: 9px 6px; border-radius: 9px;
+    font: 600 13px Figtree, sans-serif; color: var(--muted); cursor: pointer;
+  }
+  .modes button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(20,40,70,.15); }
+
+  .hint { font-size: 13px; color: var(--muted); margin: 10px 0 0; line-height: 1.45; }
+  .row { display: flex; gap: 8px; margin-top: 10px; }
+  select, .btn {
+    font: 500 13px Figtree, sans-serif; padding: 9px 10px; border-radius: 10px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+  }
+  select { flex: 1; }
+  .btn { cursor: pointer; }
+  .btn:hover { background: #f5f7fa; }
+  .btn:focus-visible, select:focus-visible, .modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .stats { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #f5f8ff; font-size: 14px; line-height: 1.5; }
+  .stats.bad { background: #fff3f3; }
+  .stats .big { font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+  .detour { margin-top: 6px; font-weight: 600; color: var(--warn); }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+  .item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .item .dot { margin-top: 4px; flex: none; }
+  .item .meta { color: var(--muted); }
+  .item button { margin-left: auto; border: 0; background: none; color: var(--muted); cursor: pointer; font: 500 12px Figtree, sans-serif; }
+  .item button:hover { color: var(--warn); }
+  .empty { color: var(--muted); font-size: 13px; margin: 0; }
+
+  @media (max-width: 640px) {
+    .panel { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 48vh; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<aside class="panel">
+  <h1>WaterlooWay</h1>
+  <p class="tag">Walking routes that know what is closed right now.</p>
+
+  <div class="modes" role="group" aria-label="Mode">
+    <button id="m-route" class="on">Plan route</button>
+    <button id="m-closure">Report closure</button>
+  </div>
+
+  <div id="route-ui">
+    <p class="hint" id="hint">Click the map to set your start point.</p>
+    <div class="row"><button class="btn" id="clear">Clear route</button></div>
+  </div>
+
+  <div id="closure-ui" hidden>
+    <div class="row">
+      <select id="ctype" aria-label="Closure type"></select>
+      <select id="cradius" aria-label="Blocked radius">
+        <option value="30">30 m</option>
+        <option value="60" selected>60 m</option>
+        <option value="100">100 m</option>
+      </select>
+    </div>
+    <p class="hint">Pick a type, then click the map where the path is blocked.</p>
+  </div>
+
+  <div id="stats" class="stats" hidden></div>
+
+  <h2>Active closures</h2>
+  <div id="list"></div>
+</aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const API = '';  // open this page through Flask: http://127.0.0.1:5000
+
+const TYPES = {
+  construction:    { label: 'Construction',     color: '#e8590c' },
+  road_closed:     { label: 'Road closed',      color: '#c92a2a' },
+  sidewalk_closed: { label: 'Sidewalk closed',  color: '#7048e8' },
+  snow_ice:        { label: 'Snow or ice',      color: '#1098ad' },
+  other:           { label: 'Other',            color: '#868e96' }
+};
+const SOURCES = { resident: 'Reported by a resident', city: 'City of Waterloo' };
+
+const map = L.map('map', { zoomControl: false }).setView([43.4723, -80.5449], 14);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+
+const $ = id => document.getElementById(id);
+let mode = 'route';
+let start = null, end = null;
+let startMarker = null, endMarker = null;
+const routeLayer = L.layerGroup().addTo(map);
+const closureLayer = L.layerGroup().addTo(map);
+
+// Closure type dropdown
+for (const [key, t] of Object.entries(TYPES)) {
+  const o = document.createElement('option');
+  o.value = key; o.textContent = t.label;
+  $('ctype').appendChild(o);
+}
+
+function setMode(m) {
+  mode = m;
+  $('m-route').classList.toggle('on', m === 'route');
+  $('m-closure').classList.toggle('on', m === 'closure');
+  $('route-ui').hidden = m !== 'route';
+  $('closure-ui').hidden = m !== 'closure';
+  $('map').classList.toggle('picking', m === 'closure');
+}
+$('m-route').onclick = () => setMode('route');
+$('m-closure').onclick = () => setMode('closure');
+
+function pin(latlng, color) {
+  return L.circleMarker(latlng, { radius: 9, color: '#fff', weight: 3, fillColor: color, fillOpacity: 1 }).addTo(map);
+}
+
+map.on('click', e => {
+  const { lat, lng } = e.latlng;
+  if (mode === 'closure') return addClosure(lat, lng);
+
+  if (!start || (start && end)) {          // first click, or starting over
+    clearRoute();
+    start = [lat, lng];
+    startMarker = pin(e.latlng, '#2b8a3e');
+    $('hint').textContent = 'Now click your destination.';
+  } else {
+    end = [lat, lng];
+    endMarker = pin(e.latlng, '#c92a2a');
+    getRoute();
+  }
+});
+
+function clearRoute() {
+  start = end = null;
+  [startMarker, endMarker].forEach(m => m && map.removeLayer(m));
+  startMarker = endMarker = null;
+  routeLayer.clearLayers();
+  $('stats').hidden = true;
+  $('hint').textContent = 'Click the map to set your start point.';
+}
+$('clear').onclick = clearRoute;
+
+async function getRoute() {
+  if (!start || !end) return;
+  const q = new URLSearchParams({
+    start_lat: start[0], start_lng: start[1], end_lat: end[0], end_lng: end[1]
+  });
+  const box = $('stats');
+  box.hidden = false; box.className = 'stats';
+  box.textContent = 'Finding route...';
+  try {
+    const res = await fetch(`${API}/route?${q}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Route failed');
+    drawRoute(data);
+  } catch (err) {
+    box.className = 'stats bad';
+    box.textContent = err.message;
+  }
+}
+
+function drawRoute(d) {
+  routeLayer.clearLayers();
+  const box = $('stats');
+  const km = m => (m / 1000).toFixed(2);
+
+  if (d.no_route_around_closure) {
+    L.polyline(d.normal.coordinates, { color: '#868e96', weight: 5, dashArray: '8 10', opacity: .8 }).addTo(routeLayer);
+    box.className = 'stats bad';
+    box.innerHTML = '<strong>No walking route around the closures.</strong><br>The usual route is shown in gray.';
+    map.fitBounds(L.polyline(d.normal.coordinates).getBounds(), { padding: [60, 60] });
+    return;
+  }
+
+  let line;
+  if (d.affected) {
+    // Before: the old route, faded. After: the detour, bold.
+    L.polyline(d.normal.coordinates, { color: '#868e96', weight: 5, dashArray: '8 10', opacity: .8 }).addTo(routeLayer);
+    line = L.polyline(d.detour.coordinates, { color: '#1456d6', weight: 6, opacity: .95 }).addTo(routeLayer);
+  } else {
+    line = L.polyline(d.normal.coordinates, { color: '#1456d6', weight: 6, opacity: .95 }).addTo(routeLayer);
+  }
+
+  const r = d.affected ? d.detour : d.normal;
+  let html = `<span class="big">${Math.round(r.minutes)} min</span> walking, ${km(r.distance_m)} km`;
+  if (d.affected) {
+    html += `<div class="detour">Detour: +${Number(d.extra_m)} m, +${Number(d.extra_min)} min</div>` +
+            `<div class="meta">The dashed gray line is the usual route.</div>`;
+  } else {
+    html += `<div class="meta">No reported closures on this route.</div>`;
+  }
+  box.className = 'stats';
+  box.innerHTML = html;
+  map.fitBounds(line.getBounds(), { padding: [60, 60] });
+  $('hint').textContent = 'Click the map again to start a new route.';
+}
+
+async function addClosure(lat, lng) {
+  const body = { lat, lng, type: $('ctype').value, radius: Number($('cradius').value) };
+  try {
+    const res = await fetch(`${API}/closure`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not save closure');
+    await loadClosures();
+    if (start && end) getRoute();          // re-route right away: the demo moment
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function removeClosure(id) {
+  await fetch(`${API}/closure/${id}`, { method: 'DELETE' });
+  await loadClosures();
+  if (start && end) getRoute();
+}
+
+function timeLeft(iso) {
+  const mins = (new Date(iso) - Date.now()) / 60000;
+  if (mins < 60) return `${Math.max(1, Math.round(mins))} min left`;
+  if (mins < 2880) return `${Math.round(mins / 60)} h left`;
+  return `${Math.round(mins / 1440)} days left`;
+}
+
+async function loadClosures() {
+  const list = $('list');
+  let items = [];
+  try { items = await (await fetch(`${API}/closures`)).json(); } catch (e) { /* server offline */ }
+
+  closureLayer.clearLayers();
+  list.replaceChildren();
+  if (!items.length) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = 'No closures reported. Switch to Report closure to add one.';
+    list.appendChild(p);
+    return;
+  }
+
+  for (const c of items) {
+    const t = TYPES[c.type] || TYPES.other;
+    const source = SOURCES[c.source] || SOURCES.resident;
+
+    L.circle([c.lat, c.lng], { radius: c.radius, color: t.color, weight: 2, fillColor: t.color, fillOpacity: .15 })
+      .bindPopup(`<strong>${t.label}</strong><br>${source}<br>${timeLeft(c.expires)}`)
+      .addTo(closureLayer);
+    L.circleMarker([c.lat, c.lng], { radius: 6, color: '#fff', weight: 2, fillColor: t.color, fillOpacity: 1 })
+      .addTo(closureLayer);
+
+    const row = document.createElement('div');
+    row.className = 'item';
+    const dot = document.createElement('span');
+    dot.className = 'dot'; dot.style.background = t.color;
+    const text = document.createElement('div');
+    const name = document.createElement('strong'); name.textContent = t.label;
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.textContent = `${source}, ${timeLeft(c.expires)}`;
+    text.append(name, meta);
+    const del = document.createElement('button');
+    del.textContent = 'Remove';
+    del.onclick = () => removeClosure(c.id);
+    row.append(dot, text, del);
+    list.appendChild(row);
+  }
+}
+
+loadClosures();
+setInterval(loadClosures, 60000);   // keep expiry times fresh
+</script>
+</body>
+</html>
