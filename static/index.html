@@ -82,7 +82,13 @@
 
   <div id="route-ui">
     <p class="hint" id="hint">Click the map to set your start point.</p>
-    <div class="row"><button class="btn" id="clear">Clear route</button></div>
+        <div class="row">
+      <select id="travel" aria-label="Travel mode">
+        <option value="drive">Drive or bus</option>
+        <option value="walk">Walk</option>
+      </select>
+      <button class="btn" id="clear">Clear route</button>
+    </div>
   </div>
 
   <div id="closure-ui" hidden>
@@ -177,11 +183,13 @@ function clearRoute() {
   $('hint').textContent = 'Click the map to set your start point.';
 }
 $('clear').onclick = clearRoute;
+$('travel').onchange = getRoute;
 
 async function getRoute() {
   if (!start || !end) return;
   const q = new URLSearchParams({
-    start_lat: start[0], start_lng: start[1], end_lat: end[0], end_lng: end[1]
+        start_lat: start[0], start_lng: start[1], end_lat: end[0], end_lng: end[1],
+    mode: $('travel').value
   });
   const box = $('stats');
   box.hidden = false; box.className = 'stats';
@@ -220,7 +228,8 @@ function drawRoute(d) {
   }
 
   const r = d.affected ? d.detour : d.normal;
-  let html = `<span class="big">${Math.round(r.minutes)} min</span> walking, ${km(r.distance_m)} km`;
+    const verb = $('travel').value === 'drive' ? 'driving' : 'walking';
+  let html = `<span class="big">${Math.round(r.minutes)} min</span> ${verb}, ${km(r.distance_m)} km`;
   if (d.affected) {
     html += `<div class="detour">Detour: +${Number(d.extra_m)} m, +${Number(d.extra_min)} min</div>` +
             `<div class="meta">The dashed gray line is the usual route.</div>`;

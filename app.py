@@ -23,8 +23,18 @@ CLOSURE_HOURS = {
     "other": 24,
 }
 
-print("Loading map...")
-G = load_graph()
+print("Loading maps...")
+GRAPHS = {
+    "walk": load_graph("waterloo.graphml"),
+    "drive": load_graph("waterloo_drive.graphml"),
+}
+SPEED_KMH = {"walk": 5, "drive": 35}
+# Which closure types block which mode (a closed sidewalk does not stop cars)
+BLOCKS = {
+    "walk": {"construction", "road_closed", "sidewalk_closed", "snow_ice", "other"},
+    "drive": {"construction", "road_closed", "snow_ice", "other"},
+}
+G = GRAPHS["walk"]  # used below to work out the map bounds
 _lats = [d["y"] for _, d in G.nodes(data=True)]
 _lngs = [d["x"] for _, d in G.nodes(data=True)]
 MARGIN = 0.01  # about 1 km
@@ -81,14 +91,19 @@ def route():
     if not (in_bounds(*start) and in_bounds(*end)):
         return jsonify(error="Start or end is outside the map area"), 400
 
-    closures = active_closures()
+    mode = request.args.get("mode", "walk")
+    if mode not in GRAPHS:
+        return jsonify(error="mode must be walk or drive"), 400
+    Gm, speed = GRAPHS[mode], SPEED_KMH[mode]
 
-    normal = get_route(G, start, end)
+    closures = [c for c in active_closures() if c["type"] in BLOCKS[mode]]
+
+    normal = get_route(Gm, start, end, speed_kmh=speed)
     if normal is None:
-        return jsonify(error="No walking route found between those points"), 404
+        return jsonify(error=f"No {mode} route found between those points"), 404
 
-    blocked = apply_closures(G, closures)
-    detour = get_route(G, start, end, blocked) if blocked else normal
+    blocked = apply_closures(Gm, closures)
+    detour = get_route(Gm, start, end, blocked, speed) if blocked else normal
 
     result = {
         "normal": normal,

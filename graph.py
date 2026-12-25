@@ -58,7 +58,7 @@ def apply_closures(G, closures):
     return blocked
 
 
-def get_route(G, start, end, blocked=None):
+def get_route(G, start, end, blocked=None, speed_kmh=WALK_SPEED_KMH):
     """
     Shortest walking route from start to end.
     start and end are (lat, lng) tuples.
@@ -86,7 +86,7 @@ def get_route(G, start, end, blocked=None):
     for u, v in zip(path[:-1], path[1:]):
         dist += min(a.get("length", 1) for a in G[u][v].values())
 
-    minutes = dist / 1000 / WALK_SPEED_KMH * 60
+    minutes = dist / 1000 / speed_kmh * 60
     return {
         "coordinates": coords,
         "distance_m": round(dist),
