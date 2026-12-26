@@ -7,6 +7,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 from graph import load_graph, get_route, apply_closures
+from transit import load_transit, affected_routes
 
 app = Flask(__name__, static_folder="static", static_url_path="")
 CORS(app)
@@ -35,6 +36,8 @@ BLOCKS = {
     "drive": {"construction", "road_closed", "snow_ice", "other"},
 }
 G = GRAPHS["walk"]  # used below to work out the map bounds
+LINES = load_transit()
+print(f"Loaded {len(LINES)} bus route directions")
 _lats = [d["y"] for _, d in G.nodes(data=True)]
 _lngs = [d["x"] for _, d in G.nodes(data=True)]
 MARGIN = 0.01  # about 1 km
@@ -98,12 +101,12 @@ def route():
 
     closures = [c for c in active_closures() if c["type"] in BLOCKS[mode]]
 
-    normal = get_route(Gm, start, end, speed_kmh=speed)
+    normal = get_route(Gm, start, end, speed_kmh=speed, prefer_sidewalks=(mode == "walk"))
     if normal is None:
         return jsonify(error=f"No {mode} route found between those points"), 404
 
     blocked = apply_closures(Gm, closures)
-    detour = get_route(Gm, start, end, blocked, speed) if blocked else normal
+    detour = get_route(Gm, start, end, blocked, speed, mode == "walk") if blocked else normal
 
     result = {
         "normal": normal,
@@ -163,6 +166,26 @@ def add_closure():
         items.append(closure)
         write_closures(items)
     return jsonify(closure), 201
+
+
+@app.get("/transit")
+def bus_routes():
+    live = active_closures()
+    road = [c for c in live if c["type"] in BLOCKS["drive"]]
+    hits = affected_routes(LINES, road)
+
+    # Walking bypass avoids only closed sidewalks (a closed road still has walkable edges)
+    Gw = GRAPHS["walk"]
+    walk_blocked = apply_closures(Gw, [c for c in live if c["type"] == "sidewalk_closed"])
+    for h in hits:
+        h["bridge"] = None
+        if h["before"] and h["after"]:
+            b = (h["before"]["lat"], h["before"]["lng"])
+            a = (h["after"]["lat"], h["after"]["lng"])
+            walk = get_route(Gw, b, a, walk_blocked, prefer_sidewalks=True)
+            if walk and walk["distance_m"] <= 1500:   # longer than that is not a real bypass
+                h["bridge"] = walk
+    return jsonify(hits)
 
 
 @app.delete("/closure/<closure_id>")

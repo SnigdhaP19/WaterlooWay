@@ -106,7 +106,10 @@
   <div id="stats" class="stats" hidden></div>
 
   <h2>Active closures</h2>
-  <div id="list"></div>
+    <div id="list"></div>
+
+  <h2>Bus routes affected</h2>
+  <div id="bus"></div>
 </aside>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -135,6 +138,7 @@ let start = null, end = null;
 let startMarker = null, endMarker = null;
 const routeLayer = L.layerGroup().addTo(map);
 const closureLayer = L.layerGroup().addTo(map);
+const transitLayer = L.layerGroup().addTo(map);
 
 // Closure type dropdown
 for (const [key, t] of Object.entries(TYPES)) {
@@ -277,6 +281,7 @@ async function loadClosures() {
 
   closureLayer.clearLayers();
   list.replaceChildren();
+  loadTransit();
   if (!items.length) {
     const p = document.createElement('p');
     p.className = 'empty';
@@ -313,6 +318,60 @@ async function loadClosures() {
 }
 
 loadClosures();
+async function loadTransit() {
+  const box = $('bus');
+  let items = [];
+  try { items = await (await fetch(`${API}/transit`)).json(); } catch (e) { /* server offline */ }
+
+  transitLayer.clearLayers();
+  box.replaceChildren();
+  if (!items.length) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = 'No bus routes are affected right now.';
+    box.appendChild(p);
+    return;
+  }
+
+  for (const r of items) {
+    const tip = document.createElement('div');
+    tip.textContent = `${r.name} to ${r.headsign}`;
+    L.polyline(r.shape, { color: '#7048e8', weight: 4, opacity: .7 }).bindPopup(tip).addTo(transitLayer);
+
+    for (const s of [r.before, r.after]) {
+      if (!s) continue;
+      const label = document.createElement('div');
+      label.textContent = s.name;
+      L.circleMarker([s.lat, s.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#7048e8', fillOpacity: 1 })
+        .bindPopup(label).addTo(transitLayer);
+    }
+    if (r.bridge) {
+      L.polyline(r.bridge.coordinates, { color: '#2b8a3e', weight: 5, dashArray: '2 8', lineCap: 'round' })
+        .addTo(transitLayer);
+    }
+
+    const row = document.createElement('div');
+    row.className = 'item';
+    const dot = document.createElement('span');
+    dot.className = 'dot'; dot.style.background = '#7048e8';
+    const text = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = `${r.name} to ${r.headsign}`;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    if (r.bridge) {
+      meta.textContent = `Walk ${Math.round(r.bridge.minutes)} min (${r.bridge.distance_m} m) from ${r.before.name} to ${r.after.name}, then rejoin the bus.`;
+    } else if (r.before && r.after) {
+      meta.textContent = 'No short walking bypass between the stops on either side.';
+    } else {
+      meta.textContent = 'The closure is at the end of this route.';
+    }
+    text.append(name, meta);
+    row.append(dot, text);
+    box.appendChild(row);
+  }
+}
+
 setInterval(loadClosures, 60000);   // keep expiry times fresh
 </script>
 </body>

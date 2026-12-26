@@ -6,6 +6,23 @@ GRAPH_FILE = "waterloo.graphml"
 WALK_SPEED_KMH = 5
 DEFAULT_RADIUS_M = 30
 
+# Walking only: how much longer to treat each path type, so the router prefers sidewalks
+WALK_PENALTY = {
+    "footway": 1.0, "pedestrian": 1.0, "living_street": 1.0, "residential": 1.0,
+    "tertiary": 1.0, "secondary": 1.0, "primary": 1.1, "unclassified": 1.2,
+    "path": 2.0, "service": 2.5, "track": 4.0,
+}
+
+
+def _walk_penalty(a):
+    hw = a.get("highway", "")
+    if isinstance(hw, list):
+        hw = hw[0]
+    p = WALK_PENALTY.get(hw, 1.5)
+    if a.get("service") in ("parking_aisle", "driveway", "alley"):
+        p = max(p, 3.0)
+    return p
+
 
 def load_graph(path=GRAPH_FILE):
     """Load the saved Waterloo walking network from disk."""
@@ -58,7 +75,7 @@ def apply_closures(G, closures):
     return blocked
 
 
-def get_route(G, start, end, blocked=None, speed_kmh=WALK_SPEED_KMH):
+def get_route(G, start, end, blocked=None, speed_kmh=WALK_SPEED_KMH, prefer_sidewalks=False):
     """
     Shortest walking route from start to end.
     start and end are (lat, lng) tuples.
@@ -73,8 +90,9 @@ def get_route(G, start, end, blocked=None, speed_kmh=WALK_SPEED_KMH):
     def weight(u, v, d):
         if (u, v) in blocked:
             return None  # None hides the edge, so the router must go around
+        if prefer_sidewalks:
+            return min(a.get("length", 1) * _walk_penalty(a) for a in d.values())
         return min(a.get("length", 1) for a in d.values())
-
     try:
         path = nx.shortest_path(G, s, e, weight=weight)
     except (nx.NetworkXNoPath, nx.NodeNotFound):
