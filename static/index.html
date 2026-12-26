@@ -63,6 +63,9 @@
   .item button:hover { color: var(--warn); }
   .empty { color: var(--muted); font-size: 13px; margin: 0; }
 
+  .time-tag { font: 600 12px Figtree, sans-serif; color: #1b2a3a; border: 0; border-radius: 999px; padding: 3px 9px; box-shadow: 0 2px 8px rgba(20, 40, 70, .25); }
+  .time-tag::before { display: none; }
+
   @media (max-width: 640px) {
     .panel { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 48vh; }
   }
@@ -347,6 +350,7 @@ async function loadTransit() {
     }
     if (r.bridge) {
       L.polyline(r.bridge.coordinates, { color: '#2b8a3e', weight: 5, dashArray: '2 8', lineCap: 'round' })
+        .bindTooltip(`${Math.max(1, Math.round(r.bridge.minutes))} min walk`, { permanent: true, direction: 'center', className: 'time-tag' })
         .addTo(transitLayer);
     }
 
