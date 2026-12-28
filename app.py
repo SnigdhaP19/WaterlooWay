@@ -78,6 +78,36 @@ def active_closures():
         return live
 
 
+DEMO_FILE = "demo_closures.json"
+
+
+def seed_demo_closures():
+    """If there are no active closures, load the demo ones with fresh expiry times."""
+    if active_closures():
+        return
+    try:
+        with open(DEMO_FILE) as f:
+            demos = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return
+    items = [{
+        "id": uuid.uuid4().hex[:8],
+        "lat": d["lat"],
+        "lng": d["lng"],
+        "type": d.get("type", "other"),
+        "source": d.get("source", "resident"),
+        "radius": d.get("radius", 30),
+        "created": now().isoformat(),
+        "expires": (now() + timedelta(days=30)).isoformat(),
+    } for d in demos]
+    with lock:
+        write_closures(items)
+    print(f"Seeded {len(items)} demo closures")
+
+
+seed_demo_closures()
+
+
 @app.get("/")
 def home():
     return send_from_directory("static", "index.html")
